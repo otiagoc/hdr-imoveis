@@ -1,3 +1,5 @@
 .vercel
 .claude-flow
 .DS_Store
+ios/build/
+ios/*.xcodeproj/xcuserdata/
