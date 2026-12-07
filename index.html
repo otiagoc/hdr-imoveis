@@ -2,7 +2,7 @@
 <html lang="pt-PT">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,54 +11,86 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <title>HDR Imóveis</title>
 <style>
-  :root { --bg:#0b0b0c; --fg:#f2f2f2; --muted:#9a9a9f; --accent:#ffcc33; --card:#1b1b1e; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  :root { --bg:#0b0b0c; --fg:#f2f2f2; --muted:#9a9a9f; --accent:#ffcc33; --card:#1b1b1e;
+    --sl:env(safe-area-inset-left); --sr:env(safe-area-inset-right);
+    --st:env(safe-area-inset-top); --sb:env(safe-area-inset-bottom); }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
-    font:15px/1.4 -apple-system, system-ui, sans-serif; overflow:hidden; }
-  .screen { position:fixed; inset:0; display:none; flex-direction:column; }
+    font:15px/1.4 -apple-system, system-ui, sans-serif; overflow:hidden; touch-action:manipulation; }
+  .screen { position:fixed; inset:0; display:none; }
   .screen.on { display:flex; }
-  #cam { flex:1; position:relative; background:#000; overflow:hidden; }
-  video { width:100%; height:100%; object-fit:contain; }
-  .grid { position:absolute; inset:0; pointer-events:none;
-    background:
-      linear-gradient(to right, transparent 33.2%, #fff4 33.3%, #fff4 33.5%, transparent 33.6%, transparent 66.5%, #fff4 66.6%, #fff4 66.8%, transparent 66.9%),
-      linear-gradient(to bottom, transparent 33.2%, #fff4 33.3%, #fff4 33.5%, transparent 33.6%, transparent 66.5%, #fff4 66.6%, #fff4 66.8%, transparent 66.9%); }
-  #level { position:absolute; left:50%; top:50%; width:120px; height:2px; margin-left:-60px;
-    background:#fff9; transition:transform .1s, background .2s; pointer-events:none; }
-  #level.ok { background:var(--accent); }
-  .top { position:absolute; top:0; left:0; right:0; padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;
-    display:flex; gap:8px; align-items:center; background:linear-gradient(#000a,transparent); }
-  .top select { flex:1; min-width:0; }
   select, button { font:inherit; color:var(--fg); background:var(--card); border:1px solid #333;
     border-radius:10px; padding:8px 10px; }
-  .bar { padding:14px 16px calc(env(safe-area-inset-bottom) + 14px); display:flex;
-    align-items:center; justify-content:space-between; gap:12px; background:#000; }
-  #shoot { width:74px; height:74px; border-radius:50%; border:4px solid #fff; background:var(--accent); padding:0; }
-  #shoot:disabled { opacity:.4; }
-  .side { width:90px; font-size:13px; }
-  #status { position:absolute; left:12px; right:12px; bottom:12px; text-align:center; font-size:14px;
-    background:#000b; padding:8px 10px; border-radius:10px; display:none; }
+  .primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+
+  /* ---------- início ---------- */
+  #start { flex-direction:column; align-items:center; justify-content:center; text-align:center;
+    padding:24px calc(24px + var(--sr)) 24px calc(24px + var(--sl)); gap:14px; }
+  #start h1 { margin:0; font-size:26px; }
+  #start p { color:var(--muted); margin:0; max-width:420px; }
+  #start button { width:100%; max-width:320px; padding:14px; }
+
+  /* ---------- câmara (horizontal) ---------- */
+  #camera { flex-direction:row; background:#000; }
+  #cam { flex:1; position:relative; overflow:hidden; padding-left:var(--sl); }
+  #view { position:absolute; inset:0 0 0 var(--sl); }
+  video { width:100%; height:100%; object-fit:contain; display:block; }
+  .grid { position:absolute; pointer-events:none;
+    background:
+      linear-gradient(to right, transparent calc(33.33% - .5px), #fff5 calc(33.33% - .5px), #fff5 calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), #fff5 calc(66.66% - .5px), #fff5 calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+      linear-gradient(to bottom, transparent calc(33.33% - .5px), #fff5 calc(33.33% - .5px), #fff5 calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), #fff5 calc(66.66% - .5px), #fff5 calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+  #level { position:absolute; left:50%; top:50%; width:140px; height:2px; margin:-1px 0 0 -70px;
+    background:#fff9; pointer-events:none; }
+  #level.ok { background:var(--accent); }
+  #focus { position:absolute; width:76px; height:76px; margin:-38px 0 0 -38px; border:1.5px solid var(--accent);
+    pointer-events:none; opacity:0; transition:opacity .3s, transform .2s; transform:scale(1.25); }
+  #focus.on { opacity:1; transform:scale(1); }
+  #evBox { position:absolute; left:calc(12px + var(--sl)); right:12px; bottom:10px; display:flex; align-items:center;
+    gap:10px; background:#0009; border-radius:12px; padding:6px 12px; }
+  #evBox input { flex:1; accent-color:var(--accent); }
+  #evVal { width:58px; text-align:right; font-variant-numeric:tabular-nums; color:var(--accent); font-weight:600; }
+  #evReset { padding:4px 8px; font-size:13px; }
+  #thumbs { position:absolute; top:10px; left:calc(10px + var(--sl)); display:flex; gap:5px; }
+  #thumbs img { width:56px; height:42px; object-fit:cover; border-radius:4px; border:1px solid #fff6; }
+  #status { position:absolute; left:50%; top:12px; transform:translateX(-50%); max-width:80%; text-align:center;
+    font-size:14px; background:#000c; padding:7px 12px; border-radius:10px; display:none; }
   #status.on { display:block; }
-  #thumbs { display:flex; gap:6px; justify-content:center; position:absolute; bottom:56px; left:0; right:0; }
-  #thumbs img { width:52px; height:39px; object-fit:cover; border-radius:4px; border:1px solid #fff6; }
-  #result { background:var(--bg); }
-  #resultWrap { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; padding:8px;
-    padding-top:calc(env(safe-area-inset-top) + 8px); }
+
+  .side { width:calc(128px + var(--sr)); padding:calc(10px + var(--st)) calc(10px + var(--sr)) calc(10px + var(--sb)) 10px;
+    display:flex; flex-direction:column; align-items:center; justify-content:space-between; gap:10px; background:#000; }
+  .side select, .side button.small { width:100%; font-size:13px; padding:7px 6px; }
+  #shoot { width:76px; height:76px; border-radius:50%; border:4px solid #fff; background:var(--accent); padding:0;
+    flex-shrink:0; }
+  #shoot:active { transform:scale(.94); }
+  #shoot:disabled { opacity:.35; }
+  .stack { display:flex; flex-direction:column; gap:8px; width:100%; }
+
+  #rotate { position:fixed; inset:0; z-index:8; background:#000; display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:16px; text-align:center; padding:30px; }
+  #rotate .ph { width:60px; height:100px; border:3px solid var(--accent); border-radius:12px; animation:rot 2s infinite; }
+  @keyframes rot { 0%,30% { transform:rotate(0) } 60%,100% { transform:rotate(-90deg) } }
+  @media (orientation: portrait) { body.cam #rotate { display:flex; } }
+
+  /* ---------- resultado ---------- */
+  #result { flex-direction:row; }
+  #resultWrap { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden;
+    padding:8px 8px 8px calc(8px + var(--sl)); }
   #resultImg { max-width:100%; max-height:100%; border-radius:6px; }
-  .row { display:flex; gap:8px; padding:0 12px; overflow-x:auto; }
-  .row img { height:54px; border-radius:4px; opacity:.85; }
-  .actions { display:flex; gap:10px; padding:12px 16px calc(env(safe-area-inset-bottom) + 12px); }
-  .actions button { flex:1; padding:13px; font-weight:600; }
-  .primary { background:var(--accent); color:#111; border-color:var(--accent); }
+  #result .side { justify-content:center; width:calc(150px + var(--sr)); }
+  #result .side button { width:100%; padding:13px 6px; }
+  #sources { display:flex; flex-wrap:wrap; gap:4px; justify-content:center; }
+  #sources img { width:62px; border-radius:3px; opacity:.85; }
+  @media (orientation: portrait) {
+    #result { flex-direction:column; }
+    #result .side { width:auto; flex-direction:row; padding:12px 16px calc(12px + var(--sb)); }
+    #sources { display:none; }
+  }
+
   #busy { position:fixed; inset:0; background:#000c; display:none; align-items:center; justify-content:center;
     flex-direction:column; gap:14px; z-index:9; }
   #busy.on { display:flex; }
-  .prog { width:70%; height:6px; background:#333; border-radius:3px; overflow:hidden; }
+  .prog { width:50%; height:6px; background:#333; border-radius:3px; overflow:hidden; }
   .prog i { display:block; height:100%; width:0; background:var(--accent); }
-  #start { align-items:center; justify-content:center; text-align:center; padding:24px; gap:16px; }
-  #start h1 { margin:0; font-size:26px; }
-  #start p { color:var(--muted); margin:0; max-width:340px; }
-  #start button { width:100%; max-width:320px; padding:14px; font-weight:600; }
   input[type=file] { display:none; }
 </style>
 </head>
@@ -74,36 +106,50 @@
 
 <section id="camera" class="screen">
   <div id="cam">
-    <video id="video" playsinline muted autoplay></video>
-    <div class="grid"></div>
-    <div id="level"></div>
-    <div class="top">
-      <select id="lens"></select>
-      <select id="step">
-        <option value="1">5 × 1 EV</option>
-        <option value="1.5">5 × 1,5 EV</option>
-        <option value="0.7">5 × 0,7 EV</option>
-      </select>
+    <div id="view">
+      <video id="video" playsinline muted autoplay></video>
+      <div class="grid" id="grid"></div>
+      <div id="focus"></div>
     </div>
+    <div id="level"></div>
     <div id="thumbs"></div>
     <div id="status"></div>
+    <div id="evBox">
+      <span>☀︎</span>
+      <input type="range" id="ev" min="-2" max="2" step="0.1" value="0">
+      <span id="evVal">0,0 EV</span>
+      <button id="evReset">Auto</button>
+    </div>
   </div>
-  <div class="bar">
-    <button class="side" id="back">Voltar</button>
+  <div class="side">
+    <div class="stack">
+      <select id="lens" aria-label="Lente"></select>
+      <select id="step" aria-label="Intervalo">
+        <option value="1">±2 EV</option>
+        <option value="1.5">±3 EV</option>
+        <option value="0.7">±1,4 EV</option>
+      </select>
+    </div>
     <button id="shoot" aria-label="Disparar"></button>
-    <button class="side" id="importBtn2">Importar</button>
+    <button class="small" id="back">Sair</button>
   </div>
 </section>
 
 <section id="result" class="screen">
   <div id="resultWrap"><img id="resultImg" alt="Resultado HDR"></div>
-  <div class="row" id="sources"></div>
-  <div class="actions">
-    <button id="again">Nova foto</button>
-    <button id="save" class="primary">Guardar</button>
+  <div class="side">
+    <div class="stack">
+      <button id="save" class="primary">Guardar</button>
+      <button id="again">Nova foto</button>
+      <div id="sources"></div>
+    </div>
   </div>
 </section>
 
+<div id="rotate">
+  <div class="ph"></div>
+  <div>Roda o telemóvel para a horizontal.<br><small style="color:#9a9a9f">Se não rodar, desliga o bloqueio de rotação no Centro de Controlo.</small></div>
+</div>
 <div id="busy"><div id="busyText">A processar…</div><div class="prog"><i id="progBar"></i></div></div>
 <input type="file" id="file" accept="image/*" multiple>
 

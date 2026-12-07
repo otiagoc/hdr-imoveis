@@ -5,9 +5,15 @@ const SETTLE_MS = 650;          // tempo para a câmara aplicar a nova exposiç�
 
 const $ = (id) => document.getElementById(id);
 const screens = ['start', 'camera', 'result'];
-function show(name) { screens.forEach((s) => $(s).classList.toggle('on', s === name)); }
+function show(name) {
+  screens.forEach((s) => $(s).classList.toggle('on', s === name));
+  document.body.classList.toggle('cam', name === 'camera');
+}
 
 let stream = null, track = null, expMode = 'none', busy = false, resultBlob = null;
+let baseEV = 0, baseTime = null, focusWarned = false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmtEV = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1).replace('.', ',')} EV`;
 
 // ---------- câmara ----------
 async function listLenses() {
@@ -17,14 +23,26 @@ async function listLenses() {
   devs.forEach((d, i) => {
     const o = document.createElement('option');
     o.value = d.deviceId;
-    o.textContent = d.label || `Câmara ${i + 1}`;
+    o.textContent = lensName(d.label, i);
     sel.appendChild(o);
   });
   if (prev) sel.value = prev;
+  return devs;
+}
+
+function lensName(label, i) {
+  const l = (label || '').toLowerCase();
+  if (/ultra/.test(l)) return '0,5× ultra';
+  if (/tele/.test(l)) return 'Tele';
+  if (/frontal|front/.test(l)) return 'Frontal';
+  if (/dupla|tripla|dual|triple/.test(l)) return 'Automática';
+  if (/traseira|back|rear/.test(l)) return '1×';
+  return label || `Câmara ${i + 1}`;
 }
 
 async function startCamera(deviceId) {
   stopCamera();
+  // pedido em horizontal: o iPhone entrega as imagens já com a orientação do ecrã
   const video = { width: { ideal: 4032 }, height: { ideal: 3024 } };
   if (deviceId) video.deviceId = { exact: deviceId };
   else video.facingMode = { ideal: 'environment' };
@@ -32,10 +50,16 @@ async function startCamera(deviceId) {
   track = stream.getVideoTracks()[0];
   $('video').srcObject = stream;
   await $('video').play().catch(() => {});
-  await listLenses();
+  const devs = await listLenses();
+  // na primeira abertura, preferir a ultra grande angular (ideal para interiores)
+  if (!deviceId) {
+    const ultra = devs.find((d) => /ultra/i.test(d.label));
+    if (ultra && ultra.deviceId !== track.getSettings().deviceId) return startCamera(ultra.deviceId);
+  }
   const s = track.getSettings();
   if (s.deviceId) $('lens').value = s.deviceId;
   detectExposure();
+  layoutOverlay();
 }
 
 function stopCamera() {
@@ -45,20 +69,56 @@ function stopCamera() {
 
 function caps() { try { return track.getCapabilities ? track.getCapabilities() : {}; } catch { return {}; } }
 
+async function tryConstraints(c) {
+  try { await track.applyConstraints({ advanced: [c] }); return true; } catch { return false; }
+}
+
 function detectExposure() {
   const c = caps();
-  if (c.exposureCompensation && c.exposureCompensation.max > c.exposureCompensation.min) expMode = 'ec';
-  else if (c.exposureTime && (c.exposureMode || []).includes('manual')) expMode = 'time';
-  else expMode = 'none';
-  if (expMode === 'none') {
-    status('Este Safari não deixa controlar a exposição. Usa "Importar" com 5 fotos da câmara do iPhone.', 0);
-    $('shoot').disabled = true;
+  baseTime = null;
+  if (c.exposureCompensation && c.exposureCompensation.max > c.exposureCompensation.min) {
+    expMode = 'ec';
+    const r = c.exposureCompensation;
+    $('ev').min = Math.max(r.min, -3); $('ev').max = Math.min(r.max, 3);
+  } else if (c.exposureTime && (c.exposureMode || []).includes('manual')) {
+    expMode = 'time';
+    baseTime = track.getSettings().exposureTime || 100;
+    $('ev').min = -3; $('ev').max = 3;
   } else {
-    const r = c.exposureCompensation || {};
-    status(expMode === 'ec' ? `Exposição controlável (${r.min} a +${r.max} EV)` : 'Exposição manual disponível', 2500);
-    $('shoot').disabled = false;
+    expMode = 'none';
+  }
+  baseEV = 0; $('ev').value = 0; $('evVal').textContent = fmtEV(0);
+  $('evBox').style.display = expMode === 'none' ? 'none' : '';
+  $('shoot').disabled = expMode === 'none';
+  if (expMode === 'none') {
+    status('Este Safari não deixa controlar a exposição da câmara — o HDR automático não é possível aqui.', 0);
   }
 }
+
+// aplica uma exposição absoluta (em EV, relativa à exposição automática)
+async function setEV(ev) {
+  const c = caps();
+  if (expMode === 'ec') {
+    const r = c.exposureCompensation;
+    return tryConstraints({ exposureCompensation: Math.min(r.max, Math.max(r.min, ev)) });
+  }
+  if (expMode === 'time') {
+    if (ev === 0) return tryConstraints({ exposureMode: 'continuous' });
+    const r = c.exposureTime;
+    return tryConstraints({ exposureMode: 'manual', exposureTime: Math.min(r.max, Math.max(r.min, baseTime * 2 ** ev)) });
+  }
+  return false;
+}
+
+let evPending = false;
+$('ev').addEventListener('input', () => {
+  baseEV = Math.round(parseFloat($('ev').value) * 10) / 10;
+  $('evVal').textContent = fmtEV(baseEV);
+  if (evPending) return;
+  evPending = true;
+  requestAnimationFrame(async () => { await setEV(baseEV); evPending = false; });
+});
+$('evReset').onclick = () => { $('ev').value = 0; $('ev').dispatchEvent(new Event('input')); };
 
 let statusTimer = null;
 function status(msg, ms) {
@@ -69,11 +129,52 @@ function status(msg, ms) {
   if (ms) statusTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function tryConstraints(c) {
-  try { await track.applyConstraints({ advanced: [c] }); return true; } catch { return false; }
+// ---------- área da imagem (grelha / toque) ----------
+function videoRect() {
+  const v = $('video'), view = $('view');
+  const bw = view.clientWidth, bh = view.clientHeight;
+  const vw = v.videoWidth || 4, vh = v.videoHeight || 3;
+  const s = Math.min(bw / vw, bh / vh), w = vw * s, h = vh * s;
+  return { left: (bw - w) / 2, top: (bh - h) / 2, w, h };
 }
 
+function layoutOverlay() {
+  const r = videoRect(), g = $('grid');
+  Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', width: r.w + 'px', height: r.h + 'px' });
+}
+$('video').addEventListener('loadedmetadata', layoutOverlay);
+$('video').addEventListener('resize', layoutOverlay);
+window.addEventListener('resize', () => setTimeout(layoutOverlay, 100));
+
+// ---------- tocar para focar ----------
+let focusTimer = null;
+$('view').addEventListener('click', async (e) => {
+  if (!track || busy) return;
+  const box = $('view').getBoundingClientRect(), r = videoRect();
+  const px = e.clientX - box.left, py = e.clientY - box.top;
+  const nx = (px - r.left) / r.w, ny = (py - r.top) / r.h;
+  if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+
+  const f = $('focus');
+  f.style.left = px + 'px'; f.style.top = py + 'px';
+  f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  clearTimeout(focusTimer);
+  focusTimer = setTimeout(() => f.classList.remove('on'), 1800);
+
+  const c = caps(), fm = c.focusMode || [];
+  await tryConstraints({ pointsOfInterest: [{ x: nx, y: ny }] });
+  if (fm.includes('single-shot')) await tryConstraints({ focusMode: 'single-shot' });
+  else if (fm.includes('continuous')) await tryConstraints({ focusMode: 'continuous' });
+  if (baseEV !== 0) await setEV(baseEV);
+
+  const applied = track.getSettings().pointsOfInterest;
+  if ((!applied || !applied.length) && !focusWarned) {
+    focusWarned = true;
+    status('Este Safari não aceita escolher o ponto de foco — a câmara foca automaticamente.', 3500);
+  }
+});
+
+// ---------- disparo ----------
 function grabFrame() {
   const v = $('video');
   const c = document.createElement('canvas');
@@ -87,9 +188,8 @@ async function captureBracket() {
   busy = true; $('shoot').disabled = true;
   $('thumbs').innerHTML = '';
   const step = parseFloat($('step').value);
-  const evs = [-2, -1, 0, 1, 2].map((k) => k * step);
+  const evs = [-2, -1, 0, 1, 2].map((k) => Math.round((baseEV + k * step) * 10) / 10);
   const c = caps(), frames = [];
-  const base = track.getSettings();
 
   // bloquear foco e balanço de brancos durante a sequência (se suportado)
   if ((c.focusMode || []).includes('manual')) await tryConstraints({ focusMode: 'manual' });
@@ -97,16 +197,8 @@ async function captureBracket() {
 
   try {
     for (let i = 0; i < evs.length; i++) {
-      const ev = evs[i];
-      status(`Foto ${i + 1}/5  (${ev > 0 ? '+' : ''}${ev} EV) — não mexer`, 0);
-      if (expMode === 'ec') {
-        const r = c.exposureCompensation;
-        await tryConstraints({ exposureCompensation: Math.min(r.max, Math.max(r.min, ev)) });
-      } else {
-        const t0 = base.exposureTime || 100, r = c.exposureTime;
-        const t = Math.min(r.max, Math.max(r.min, t0 * Math.pow(2, ev)));
-        await tryConstraints({ exposureMode: 'manual', exposureTime: t });
-      }
+      status(`Foto ${i + 1}/5  (${fmtEV(evs[i])}) — não mexer`, 0);
+      await setEV(evs[i]);
       await sleep(i === 0 ? SETTLE_MS * 1.5 : SETTLE_MS);
       const frame = grabFrame();
       frames.push(frame);
@@ -115,9 +207,7 @@ async function captureBracket() {
       $('thumbs').appendChild(th);
     }
   } finally {
-    if (expMode === 'ec') await tryConstraints({ exposureCompensation: 0 });
-    else await tryConstraints({ exposureMode: 'continuous' });
-    if ((c.focusMode || []).includes('continuous')) await tryConstraints({ focusMode: 'continuous' });
+    await setEV(baseEV);
     if ((c.whiteBalanceMode || []).includes('continuous')) await tryConstraints({ whiteBalanceMode: 'continuous' });
     $('status').classList.remove('on');
     busy = false; $('shoot').disabled = false;
@@ -125,12 +215,11 @@ async function captureBracket() {
   await merge(frames);
 }
 
-// ---------- importação ----------
+// ---------- importação (só no ecrã inicial) ----------
 async function importFiles(files) {
   const list = Array.from(files).slice(0, 9);
   if (list.length < 2) { alert('Escolhe pelo menos 3 fotos da mesma cena com exposições diferentes.'); return; }
   const bitmaps = await Promise.all(list.map((f) => createImageBitmap(f)));
-  // ordenar da mais escura para a mais clara (ajuda o alinhamento a usar a do meio como referência)
   const scored = bitmaps.map((b) => ({ b, l: meanLum(b) })).sort((a, z) => a.l - z.l);
   await merge(scored.map((s) => s.b));
 }
@@ -213,21 +302,23 @@ async function save() {
   a.href = URL.createObjectURL(resultBlob); a.download = name; a.click();
 }
 
-// ---------- nível (horizonte) ----------
-window.addEventListener('deviceorientation', (e) => {
-  if (e.gamma == null) return;
-  const landscape = Math.abs(window.orientation || 0) === 90;
-  const tilt = landscape ? e.beta : e.gamma;
+// ---------- nível (horizonte), pela gravidade — funciona em qualquer orientação ----------
+window.addEventListener('devicemotion', (e) => {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null) return;
+  if (Math.hypot(g.x, g.y) < 4) return;          // telemóvel deitado: nível não se aplica
+  const deg = Math.atan2(g.x, g.y) * 180 / Math.PI;
+  const err = ((deg % 90) + 135) % 90 - 45;       // desvio para o múltiplo de 90° mais próximo
   const el = $('level');
-  el.style.transform = `rotate(${-tilt}deg)`;
-  el.classList.toggle('ok', Math.abs(tilt) < 1);
+  el.style.transform = `rotate(${err}deg)`;
+  el.classList.toggle('ok', Math.abs(err) < 1);
 });
 
 // ---------- eventos ----------
 $('openCam').onclick = async () => {
   try {
-    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
-      DeviceOrientationEvent.requestPermission().catch(() => {});
+    for (const Ev of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) {
+      if (Ev && Ev.requestPermission) Ev.requestPermission().catch(() => {});
     }
     show('camera');
     await startCamera();
@@ -239,7 +330,7 @@ $('openCam').onclick = async () => {
 $('lens').onchange = () => startCamera($('lens').value).catch((e) => status(e.message, 4000));
 $('shoot').onclick = captureBracket;
 $('back').onclick = () => { stopCamera(); show('start'); };
-$('importBtn').onclick = $('importBtn2').onclick = () => $('file').click();
+$('importBtn').onclick = () => $('file').click();
 $('file').onchange = (e) => { importFiles(e.target.files); e.target.value = ''; };
 $('again').onclick = () => $('openCam').onclick();
 $('save').onclick = save;
