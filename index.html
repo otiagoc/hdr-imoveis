@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HDR Imóveis">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>HDR Imóveis</title>
+<style>
+  :root { --bg:#0b0b0c; --fg:#f2f2f2; --muted:#9a9a9f; --accent:#ffcc33; --card:#1b1b1e; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font:15px/1.4 -apple-system, system-ui, sans-serif; overflow:hidden; }
+  .screen { position:fixed; inset:0; display:none; flex-direction:column; }
+  .screen.on { display:flex; }
+  #cam { flex:1; position:relative; background:#000; overflow:hidden; }
+  video { width:100%; height:100%; object-fit:contain; }
+  .grid { position:absolute; inset:0; pointer-events:none;
+    background:
+      linear-gradient(to right, transparent 33.2%, #fff4 33.3%, #fff4 33.5%, transparent 33.6%, transparent 66.5%, #fff4 66.6%, #fff4 66.8%, transparent 66.9%),
+      linear-gradient(to bottom, transparent 33.2%, #fff4 33.3%, #fff4 33.5%, transparent 33.6%, transparent 66.5%, #fff4 66.6%, #fff4 66.8%, transparent 66.9%); }
+  #level { position:absolute; left:50%; top:50%; width:120px; height:2px; margin-left:-60px;
+    background:#fff9; transition:transform .1s, background .2s; pointer-events:none; }
+  #level.ok { background:var(--accent); }
+  .top { position:absolute; top:0; left:0; right:0; padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;
+    display:flex; gap:8px; align-items:center; background:linear-gradient(#000a,transparent); }
+  .top select { flex:1; min-width:0; }
+  select, button { font:inherit; color:var(--fg); background:var(--card); border:1px solid #333;
+    border-radius:10px; padding:8px 10px; }
+  .bar { padding:14px 16px calc(env(safe-area-inset-bottom) + 14px); display:flex;
+    align-items:center; justify-content:space-between; gap:12px; background:#000; }
+  #shoot { width:74px; height:74px; border-radius:50%; border:4px solid #fff; background:var(--accent); padding:0; }
+  #shoot:disabled { opacity:.4; }
+  .side { width:90px; font-size:13px; }
+  #status { position:absolute; left:12px; right:12px; bottom:12px; text-align:center; font-size:14px;
+    background:#000b; padding:8px 10px; border-radius:10px; display:none; }
+  #status.on { display:block; }
+  #thumbs { display:flex; gap:6px; justify-content:center; position:absolute; bottom:56px; left:0; right:0; }
+  #thumbs img { width:52px; height:39px; object-fit:cover; border-radius:4px; border:1px solid #fff6; }
+  #result { background:var(--bg); }
+  #resultWrap { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; padding:8px;
+    padding-top:calc(env(safe-area-inset-top) + 8px); }
+  #resultImg { max-width:100%; max-height:100%; border-radius:6px; }
+  .row { display:flex; gap:8px; padding:0 12px; overflow-x:auto; }
+  .row img { height:54px; border-radius:4px; opacity:.85; }
+  .actions { display:flex; gap:10px; padding:12px 16px calc(env(safe-area-inset-bottom) + 12px); }
+  .actions button { flex:1; padding:13px; font-weight:600; }
+  .primary { background:var(--accent); color:#111; border-color:var(--accent); }
+  #busy { position:fixed; inset:0; background:#000c; display:none; align-items:center; justify-content:center;
+    flex-direction:column; gap:14px; z-index:9; }
+  #busy.on { display:flex; }
+  .prog { width:70%; height:6px; background:#333; border-radius:3px; overflow:hidden; }
+  .prog i { display:block; height:100%; width:0; background:var(--accent); }
+  #start { align-items:center; justify-content:center; text-align:center; padding:24px; gap:16px; }
+  #start h1 { margin:0; font-size:26px; }
+  #start p { color:var(--muted); margin:0; max-width:340px; }
+  #start button { width:100%; max-width:320px; padding:14px; font-weight:600; }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+
+<section id="start" class="screen on">
+  <h1>HDR Imóveis</h1>
+  <p>Tira 5 fotos com exposições diferentes e junta-as numa só foto HDR. Usa um tripé ou encosta o telemóvel.</p>
+  <button id="openCam" class="primary">Abrir câmara</button>
+  <button id="importBtn">Importar fotos (3 a 9)</button>
+  <p id="startMsg"></p>
+</section>
+
+<section id="camera" class="screen">
+  <div id="cam">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="grid"></div>
+    <div id="level"></div>
+    <div class="top">
+      <select id="lens"></select>
+      <select id="step">
+        <option value="1">5 × 1 EV</option>
+        <option value="1.5">5 × 1,5 EV</option>
+        <option value="0.7">5 × 0,7 EV</option>
+      </select>
+    </div>
+    <div id="thumbs"></div>
+    <div id="status"></div>
+  </div>
+  <div class="bar">
+    <button class="side" id="back">Voltar</button>
+    <button id="shoot" aria-label="Disparar"></button>
+    <button class="side" id="importBtn2">Importar</button>
+  </div>
+</section>
+
+<section id="result" class="screen">
+  <div id="resultWrap"><img id="resultImg" alt="Resultado HDR"></div>
+  <div class="row" id="sources"></div>
+  <div class="actions">
+    <button id="again">Nova foto</button>
+    <button id="save" class="primary">Guardar</button>
+  </div>
+</section>
+
+<div id="busy"><div id="busyText">A processar…</div><div class="prog"><i id="progBar"></i></div></div>
+<input type="file" id="file" accept="image/*" multiple>
+
+<script src="app.js"></script>
+</body>
+</html>
